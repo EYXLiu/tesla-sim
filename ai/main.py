@@ -1,46 +1,378 @@
+import numpy as np
+from torch.utils.tensorboard import SummaryWriter
 
 from godot_env import RocketCarEnvironment
-import time
+from ppo import PPO
+import os
+
+os.makedirs("models", exist_ok=True)
+
+SAVE_INTERVAL = 10
+
+# config
+
+NUM_ENVS = 64
+
+ROLLOUT_STEPS = 16
+TOTAL_STEPS = 1_000_000
+MAX_EPISODE_STEPS = 1000
 
 env = RocketCarEnvironment()
 
-try:
-    observation = env.reset()
+agent = PPO(
+    obs_dim=10,
+    action_dim=8,
+    batch_size=64
+)
 
-    print("Starting position:", observation["position"])
+writer = SummaryWriter("runs/rocket_car_ppo")
 
-    for i in range(500):
 
-        action = {
-            "throttle": 0.0,
-            "brake": 0.0,
-            "steering": 0.0,
+# tracking variables
 
-            "rear_left": 0.0,
-            "rear_right": 0.0,
+total_steps = 0
+update_number = 0
 
-            "bottom_rear_left": 0.5,
-            "bottom_rear_right": 0.5,
-            "bottom_front_left": 0.5,
-            "bottom_front_right": 0.5,
+episodes = np.zeros(NUM_ENVS, dtype=np.int32)
+episode_steps = np.zeros(NUM_ENVS, dtype=np.int32)
 
-            "side_left": 0.0,
-            "side_right": 0.0
-        }
+episode_rewards = np.zeros(NUM_ENVS, dtype=np.float32)
 
-        observation, reward, done = env.step(action, frames=4)
+episode_altitude_errors = np.zeros(NUM_ENVS, dtype=np.float32)
+episode_vertical_speeds = np.zeros(NUM_ENVS, dtype=np.float32)
+episode_upright_scores = np.zeros(NUM_ENVS, dtype=np.float32)
 
-        print(
-            f"Step {i} | "
-            f"Height: {observation['position'][1]:.2f} | "
-            f"Reward: {reward:.3f}"
+completed_rewards = []
+completed_lengths = []
+
+failed_episodes = 0
+successful_episodes = 0
+
+def process_observation(observation):
+
+    return np.array([
+        observation["altitude_error"] / 20.0,
+        observation["velocity"][1] / 10.0,
+        observation["local_velocity"][0] / 10.0,
+        observation["local_velocity"][2] / 10.0,
+        observation["up_direction"][0],
+        observation["up_direction"][1],
+        observation["up_direction"][2],
+        observation["angular_velocity"][0] / 5.0,
+        observation["angular_velocity"][1] / 5.0,
+        observation["angular_velocity"][2] / 5.0,
+    ], dtype=np.float32)
+
+observations = env.reset()
+
+observations = np.array([
+    process_observation(obs)
+    for obs in observations
+], dtype=np.float32)
+
+while total_steps < TOTAL_STEPS:
+
+    last_dones = np.zeros(NUM_ENVS, dtype=bool)
+
+    for rollout_step in range(ROLLOUT_STEPS):
+
+        actions, raw_actions, log_probs, values = (
+            agent.act(observations)
         )
 
-        if done:
-            print("Episode ended!")
+        booster_powers = (actions + 1.0) / 2.0
+
+        action_dicts = []
+
+        for i in range(NUM_ENVS):
+
+            action_dicts.append({
+                "rear_left": float(booster_powers[i, 0]),
+                "rear_right": float(booster_powers[i, 1]),
+                "bottom_rear_left": float(booster_powers[i, 2]),
+                "bottom_rear_right": float(booster_powers[i, 3]),
+                "bottom_front_left": float(booster_powers[i, 4]),
+                "bottom_front_right": float(booster_powers[i, 5]),
+                "side_left": float(booster_powers[i, 6]),
+                "side_right": float(booster_powers[i, 7]),
+                "throttle": 0.0,
+                "brake": 0.0,
+                "steering": 0.0
+            })
+
+        next_observations, rewards, dones = env.step(
+            action_dicts,
+            frames=4
+        )
+
+        next_observations = np.array([
+            process_observation(obs)
+            for obs in next_observations
+        ], dtype=np.float32)
+
+        rewards = np.asarray(rewards, dtype=np.float32)
+        dones = np.asarray(dones, dtype=bool)
+
+        episode_rewards += rewards
+
+        episode_altitude_errors += np.abs(
+            next_observations[:, 0] * 20.0
+        )
+
+        episode_vertical_speeds += np.abs(
+            next_observations[:, 1] * 10.0
+        )
+
+        episode_upright_scores += next_observations[:, 5]
+
+        episode_steps += 1
+
+        timeouts = episode_steps >= MAX_EPISODE_STEPS
+
+        episode_dones = dones | timeouts
+
+        agent.buffer.add_batch(
+            observations,
+            raw_actions,
+            log_probs,
+            rewards,
+            episode_dones,
+            values
+        )
+
+        total_steps += NUM_ENVS
+
+        for i in range(NUM_ENVS):
+
+            if episode_dones[i]:
+
+                episodes[i] += 1
+
+                completed_rewards.append(
+                    float(episode_rewards[i])
+                )
+
+                completed_lengths.append(
+                    int(episode_steps[i])
+                )
+
+                if dones[i]:
+                    failed_episodes += 1
+                    outcome = "FAILED"
+                else:
+                    successful_episodes += 1
+                    outcome = "SURVIVED"
+
+                length = max(int(episode_steps[i]), 1)
+
+                writer.add_scalar(
+                    f"Cars/Car_{i}/Episode Reward",
+                    episode_rewards[i],
+                    episodes[i]
+                )
+
+                writer.add_scalar(
+                    f"Cars/Car_{i}/Episode Length",
+                    episode_steps[i],
+                    episodes[i]
+                )
+
+                writer.add_scalar(
+                    f"Cars/Car_{i}/Failed",
+                    int(dones[i]),
+                    episodes[i]
+                )
+
+                writer.add_scalar(
+                    f"Cars/Car_{i}/Mean Altitude Error",
+                    episode_altitude_errors[i] / length,
+                    episodes[i]
+                )
+
+                writer.add_scalar(
+                    f"Cars/Car_{i}/Mean Vertical Speed",
+                    episode_vertical_speeds[i] / length,
+                    episodes[i]
+                )
+
+                writer.add_scalar(
+                    f"Cars/Car_{i}/Mean Upright Score",
+                    episode_upright_scores[i] / length,
+                    episodes[i]
+                )
+
+                print(
+                    f"[EPISODE FINISHED] "
+                    f"Car: {i} | "
+                    f"Episode: {episodes[i]} | "
+                    f"Reward: {episode_rewards[i]:.3f} | "
+                    f"Length: {episode_steps[i]} | "
+                    f"Result: {outcome}"
+                )
+
+                # Clear episode accumulators
+                episode_rewards[i] = 0.0
+                episode_steps[i] = 0
+
+                episode_altitude_errors[i] = 0.0
+                episode_vertical_speeds[i] = 0.0
+                episode_upright_scores[i] = 0.0
+
+        completed_rewards = completed_rewards[-100:]
+        completed_lengths = completed_lengths[-100:]
+
+        finished_indices = np.where(episode_dones)[0]
+
+        if len(finished_indices) > 0:
+
+            print(
+                f"\n[RESET] Resetting {len(finished_indices)} cars: "
+                f"{finished_indices.tolist()}"
+            )
+            print(f"[RESET] Rollout {rollout_step + 1} \n")
+
+            reset_observations = env.reset_indices(
+                finished_indices.tolist()
+            )
+
+            for j, car_index in enumerate(finished_indices):
+
+                next_observations[car_index] = process_observation(
+                    reset_observations[j]
+                )
+
+        observations = next_observations
+        last_dones = episode_dones.copy()
+
+        if total_steps >= TOTAL_STEPS:
             break
 
-        time.sleep(0.02)
+    update_number += 1
 
-finally:
-    env.close()
+    agent.update(
+        observations,
+        last_dones
+    )
+    
+    if update_number % SAVE_INTERVAL == 0:
+
+        save_path = f"models/rocket_car_ppo_{total_steps}.pth"
+
+        agent.save(save_path)
+
+        print(f"[SAVED] Model checkpoint: {save_path}")
+
+    total_completed = successful_episodes + failed_episodes
+
+    recent_mean_reward = (
+        np.mean(completed_rewards)
+        if completed_rewards else 0.0
+    )
+
+    recent_mean_length = (
+        np.mean(completed_lengths)
+        if completed_lengths else 0.0
+    )
+
+    success_rate = (
+        successful_episodes / max(total_completed, 1)
+    )
+
+    failure_rate = (
+        failed_episodes / max(total_completed, 1)
+    )
+
+    writer.add_scalar(
+        "Training/Total Steps",
+        total_steps,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Total Episodes",
+        total_completed,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Recent Mean Reward",
+        recent_mean_reward,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Recent Mean Episode Length",
+        recent_mean_length,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Success Rate",
+        success_rate,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Failure Rate",
+        failure_rate,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Total Failures",
+        failed_episodes,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Total Successes",
+        successful_episodes,
+        update_number
+    )
+
+    writer.add_scalar(
+        "Training/Mean Step Reward",
+        np.mean(rewards),
+        update_number
+    )
+
+    writer.flush()
+
+    print("\n" + "=" * 60)
+
+    print(
+        f"UPDATE: {update_number} | "
+        f"STEPS: {total_steps}/{TOTAL_STEPS}"
+    )
+
+    print(
+        f"Total Episodes: {total_completed} | "
+        f"Successes: {successful_episodes} | "
+        f"Failures: {failed_episodes}"
+    )
+
+    print(
+        f"Recent Mean Reward: {recent_mean_reward:.3f}"
+    )
+
+    print(
+        f"Recent Mean Length: {recent_mean_length:.1f}"
+    )
+
+    print(
+        f"Success Rate: {success_rate * 100:.2f}% | "
+        f"Failure Rate: {failure_rate * 100:.2f}%"
+    )
+
+    print("=" * 60)
+
+
+env.close()
+writer.close()
+
+print("\nTRAINING FINISHED")
+print(f"Total steps: {total_steps}")
+print(f"Total episodes: {successful_episodes + failed_episodes}")
+
+agent.save("models/rocket_car_ppo_final.pth")
+print("[SAVED] Final model saved!")

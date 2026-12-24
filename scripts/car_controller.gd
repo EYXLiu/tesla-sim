@@ -75,11 +75,24 @@ func _ready() -> void:
 
 
 func set_ai_action(action: Dictionary) -> void:
+
 	ai_control = true
 
+	ai_action["steering"] = clampf(
+		float(action.get("steering", 0.0)),
+		-1.0,
+		1.0
+	)
+
 	for key in ai_action:
-		if action.has(key):
-			ai_action[key] = float(action[key])
+		if key == "steering":
+			continue
+
+		ai_action[key] = clampf(
+			float(action.get(key, 0.0)),
+			0.0,
+			1.0
+		)
 
 
 func use_keyboard_control() -> void:
@@ -197,11 +210,15 @@ func get_keyboard_booster_power(action_name: String) -> float:
 
 func reset_car(start_transform: Transform3D) -> void:
 	freeze = true
-
-	global_transform = start_transform
+	sleeping = true
 
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+
+	constant_force = Vector3.ZERO
+	constant_torque = Vector3.ZERO
+
+	global_transform = start_transform
 
 	for key in ai_action:
 		ai_action[key] = 0.0
@@ -211,6 +228,8 @@ func reset_car(start_transform: Transform3D) -> void:
 
 	for thruster in thrusters.values():
 		thruster.power = 0.0
+
+	ai_control = true
 
 	freeze = false
 	sleeping = false

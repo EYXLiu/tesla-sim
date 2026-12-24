@@ -19,6 +19,7 @@ bottom_radius = 0.35
 height = 0.2
 
 [node name="Car" type="RigidBody3D" unique_id=1675309295]
+collision_layer = 2
 gravity_scale = 9.81
 script = ExtResource("1_7u4s5")
 

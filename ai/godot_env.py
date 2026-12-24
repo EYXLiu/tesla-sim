@@ -2,7 +2,6 @@
 import socket
 import json
 
-
 class RocketCarEnvironment:
 
     def __init__(self, host="127.0.0.1", port=4242):
@@ -36,22 +35,37 @@ class RocketCarEnvironment:
         return result
 
     def reset(self):
-        result = self.send({"cmd": "reset"})
+        result = self.send({"cmd": "reset_batch"})
 
-        return result["observation"]
+        return result["observations"]
 
-    def step(self, action, frames=4):
+    def step(self, actions, frames=4):
         result = self.send({
-            "cmd": "step",
-            "action": action,
+            "cmd": "step_batch",
+            "actions": actions,
             "frames": frames
         })
 
         return (
-            result["observation"],
-            result["reward"],
-            result["done"]
+            result["observations"],
+            result["rewards"],
+            result["dones"]
         )
+        
+    def reset_indices(self, indices):
+
+        result = self.send({
+            "cmd": "reset_indices",
+            "indices": indices
+        })
+        
+        all_observations = result["observations"]
+
+        return [
+            all_observations[i]
+            for i in indices
+        ]
+
 
     def close(self):
         self.reader.close()

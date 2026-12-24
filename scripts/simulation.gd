@@ -1,43 +1,69 @@
-
 extends Node
 
-@export var car_path: NodePath
 @export var port: int = 4242
+
+@export var stuck_timeout: float = 5.0
+@export var upside_down_threshold: float = -0.5
 
 var server := TCPServer.new()
 var peer: StreamPeerTCP
-
-var car: RigidBody3D
-
 var input_buffer := ""
-var pending_step := false
-var frames_remaining := 0
 
-@export var target_height: float = 5.0
 var initial_transform: Transform3D
+var pending_step := false
+
+@export var car_scene: PackedScene
+@export var car_count := 64
+
+var cars: Array[RigidBody3D] = []
+var initial_transforms: Array[Transform3D] = []
+@export var stuck_check_interval: float = 0.5
+@export var stuck_distance_threshold: float = 0.5
+
+var stuck_timers: Array[float] = []
+var stuck_check_timers: Array[float] = []
+var stuck_check_positions: Array[Vector3] = []
+
+var car_done: Array[bool] = []
+
+@export var episode_duration: float = 5.0
+
+var episode_timer: float = 0.0
+var episode_running: bool = false
 
 func _ready() -> void:
-	car = get_node(car_path) as RigidBody3D
-	initial_transform = car.global_transform
+	spawn_cars()
 
-	if car == null:
-		push_error("Car node not found. Check car_path.")
-		return
-
-	var error := server.listen(port, "127.0.0.1")
+	var error = server.listen(port, "127.0.0.1")
 
 	if error != OK:
-		push_error("TCP server failed to start: " + str(error))
+		push_error("Could not start TCP server")
+
+func spawn_cars() -> void:
+	if car_scene == null:
+		push_error("Car scene has not been assigned!")
 		return
 
-	print("TCP server listening on port ", port)
+	for i in range(car_count):
+		var new_car := car_scene.instantiate() as RigidBody3D
 
+		add_child(new_car)
+
+		new_car.global_position = Vector3(0, 2.0, 0)
+
+		cars.append(new_car)
+		initial_transforms.append(new_car.global_transform)
+		stuck_timers.append(0.0)
+		stuck_check_timers.append(0.0)
+		stuck_check_positions.append(new_car.global_position)
+
+		car_done.append(false)
 
 func _process(_delta: float) -> void:
 	if peer == null and server.is_connection_available():
 		peer = server.take_connection()
 		input_buffer = ""
-		print("Python connected!" )
+		print("Python connected!")
 
 	if peer == null:
 		return
@@ -45,7 +71,6 @@ func _process(_delta: float) -> void:
 	peer.poll()
 
 	if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
-		print("Python disconnected.")
 		peer = null
 		pending_step = false
 		return
@@ -53,7 +78,7 @@ func _process(_delta: float) -> void:
 	var available := peer.get_available_bytes()
 
 	if available > 0:
-		var result := peer.get_data(available)
+		var result = peer.get_data(available)
 
 		if result[0] == OK:
 			input_buffer += result[1].get_string_from_utf8()
@@ -61,96 +86,248 @@ func _process(_delta: float) -> void:
 	while input_buffer.contains("\n"):
 		var newline_index := input_buffer.find("\n")
 		var line := input_buffer.substr(0, newline_index).strip_edges()
-
 		input_buffer = input_buffer.substr(newline_index + 1)
 
 		if not line.is_empty():
 			handle_command(line)
 
+func _physics_process(delta: float) -> void:
+
+	if not episode_running:
+		return
+
+	episode_timer += delta
+
+	for i in range(cars.size()):
+
+		if car_done[i]:
+			continue
+
+		var current_car = cars[i]
+
+		# Check if car has fallen off the map
+		var crashed: float = (
+			current_car.global_position.y < -2.0
+		)
+
+		stuck_check_timers[i] += delta
+
+		if stuck_check_timers[i] >= stuck_check_interval:
+
+			var distance_moved = current_car.global_position.distance_to(
+				stuck_check_positions[i]
+			)
+
+			if distance_moved < stuck_distance_threshold:
+				stuck_timers[i] += stuck_check_timers[i]
+			else:
+				stuck_timers[i] = 0.0
+
+			stuck_check_positions[i] = current_car.global_position
+			stuck_check_timers[i] = 0.0
+
+		var stuck := stuck_timers[i] >= stuck_timeout
+
+		if crashed or stuck:
+
+			car_done[i] = true
+			current_car.freeze = true
+
+	# End episode after 5 seconds
+	if episode_timer >= episode_duration:
+
+		finish_episode()
+
+func finish_episode() -> void:
+
+	episode_running = false
+
+	var observations: Array = []
+	var rewards: Array = []
+	var dones: Array = []
+
+	for i in range(cars.size()):
+
+		var current_car = cars[i]
+
+		var reward := calculate_reward(current_car)
+
+		# Punish failed cars
+		if car_done[i]:
+			reward -= 10.0
+
+		observations.append(get_observation(current_car))
+		rewards.append(reward)
+
+		dones.append(car_done[i])
+
+	send_response({
+		"observations": observations,
+		"rewards": rewards,
+		"dones": dones,
+		"episode_finished": true
+	})
+
+	for i in range(cars.size()):
+		reset_car(i)
+
+	# Reset episode timer
+	episode_timer = 0.0
 
 func handle_command(line: String) -> void:
 	if pending_step:
-		send_response({"error": "A step is already running"})
+		send_response({"error": "Previous step still running"})
 		return
 
 	var message = JSON.parse_string(line)
 
 	if not message is Dictionary:
-		send_response({"error": "Invalid JSON"})
+		send_response({"error": "Invalid JSON command"})
 		return
 
 	match message.get("cmd", ""):
-		"step":
-			var action = message.get("action", {})
 
-			if not action is Dictionary:
-				send_response({"error": "Action must be a dictionary"})
+		"step_batch":
+
+			if episode_running:
+				send_response({"error": "Episode already running"})
 				return
 
-			var frames := clampi(
-				int(message.get("frames", 4)),
-				1,
-				1000
-			)
+			var actions = message.get("actions", [])
 
-			car.set_ai_action(action)
+			if not actions is Array or actions.size() != cars.size():
+				send_response({"error": "Expected one action per car"})
+				return
 
-			frames_remaining = frames
-			pending_step = true
+			for i in range(cars.size()):
 
-		"observe":
+				if not actions[i] is Dictionary:
+					send_response({"error": "Invalid action"})
+					return
+
+			for i in range(cars.size()):
+
+				if not car_done[i]:
+					cars[i].call("set_ai_action", actions[i])
+
+			episode_timer = 0.0
+			episode_running = true
+
+		"observe_batch":
+			var observations: Array = []
+
+			for current_car in cars:
+				observations.append(get_observation(current_car))
+
 			send_response({
-				"observation": get_observation()
+				"observations": observations
 			})
 
-		"reset":
-			car.reset_car(initial_transform)
+		"reset_batch":
+			for i in range(cars.size()):
+				reset_car(i)
+
+			var observations: Array = []
+
+			for current_car in cars:
+				observations.append(get_observation(current_car))
 
 			send_response({
-				"observation": get_observation(),
-				"done": is_episode_done(),
-				"reward": calculate_reward()
+				"observations": observations
 			})
+
+		"reset_indices":
+			var indices = message.get("indices", [])
+
+			for index in indices:
+				if index is int and index >= 0 and index < cars.size():
+					reset_car(index)
+
+			call_deferred("_send_reset_observations")
 
 		_:
 			send_response({"error": "Unknown command"})
 
 
-func _physics_process(_delta: float) -> void:
-	if not pending_step:
+func _send_reset_observations() -> void:
+	await get_tree().physics_frame
+
+	var observations: Array = []
+
+	for current_car in cars:
+		observations.append(get_observation(current_car))
+
+	send_response({
+		"observations": observations
+	})
+
+
+@export var target_height: float = 10.0
+
+func calculate_reward(current_car: RigidBody3D) -> float:
+
+	var height_error = abs(
+		current_car.global_position.y - target_height
+	)
+
+	var up_direction = current_car.global_transform.basis.y.normalized()
+
+	var upright_score = up_direction.dot(Vector3.UP)
+
+	var vertical_speed = abs(current_car.linear_velocity.y)
+
+	var reward := 1.0
+
+	reward -= height_error * 0.1
+	reward -= vertical_speed * 0.02
+	reward -= (1.0 - upright_score) * 0.5
+
+	return reward
+
+func reset_car(index: int) -> void:
+	if index < 0 or index >= cars.size():
 		return
 
-	frames_remaining -= 1
+	cars[index].reset_car(initial_transforms[index])
 
-	if frames_remaining <= 0:
-		pending_step = false
+	stuck_timers[index] = 0.0
+	stuck_check_timers[index] = 0.0
+	stuck_check_positions[index] = cars[index].global_position
 
-		send_response({
-			"observation": get_observation(),
-			"done": false,
-			"reward": 0.0
-		})
+	car_done[index] = false
 
+func get_observation(current_car: RigidBody3D) -> Dictionary:
 
+	var up_direction := current_car.global_transform.basis.y.normalized()
 
-func get_observation() -> Dictionary:
-	var up_direction := car.global_transform.basis.y.normalized()
-
-	var local_velocity := car.global_transform.basis.inverse() * car.linear_velocity
-
-	var altitude_error := car.global_position.y - target_height
+	var local_velocity := (
+		current_car.global_transform.basis.inverse()
+		* current_car.linear_velocity
+	)
 
 	return {
-		"position": vector_to_array(car.global_position),
-		"velocity": vector_to_array(car.linear_velocity),
+		"position": vector_to_array(current_car.global_position),
+		"velocity": vector_to_array(current_car.linear_velocity),
 		"local_velocity": vector_to_array(local_velocity),
-		"rotation": vector_to_array(car.global_rotation),
-		"angular_velocity": vector_to_array(car.angular_velocity),
+		"rotation": vector_to_array(current_car.global_rotation),
+		"angular_velocity": vector_to_array(current_car.angular_velocity),
 		"up_direction": vector_to_array(up_direction),
-		"altitude_error": altitude_error
+		"altitude_error": current_car.global_position.y - target_height
 	}
 
+func eliminate_car(body: RigidBody3D) -> void:
 
+	var index: int = cars.find(body)
+
+	if index == -1:
+		return
+
+	if car_done[index]:
+		return
+
+	car_done[index] = true
+
+	body.freeze = true
 
 func vector_to_array(v: Vector3) -> Array:
 	return [v.x, v.y, v.z]
@@ -161,49 +338,5 @@ func send_response(data: Dictionary) -> void:
 		return
 
 	var json := JSON.stringify(data) + "\n"
-	var error := peer.put_data(json.to_utf8_buffer())
-
-	if error != OK:
-		push_warning("Failed to send TCP response: " + str(error))
-
-# PPO
-
-func calculate_reward() -> float:
-	var height_error: float = abs(car.global_position.y - target_height)
-
-	var horizontal_speed := Vector2(
-		car.linear_velocity.x,
-		car.linear_velocity.z
-	).length()
-
-	var vertical_speed: float = abs(car.linear_velocity.y)
-
-	var up_direction := car.global_transform.basis.y.normalized()
-	var tilt := acos(clampf(up_direction.dot(Vector3.UP), -1.0, 1.0))
-
-	var reward := 0.0
-
-	reward += exp(-height_error)
-	reward -= 0.05 * horizontal_speed
-	reward -= 0.05 * vertical_speed
-	reward -= 0.25 * tilt
-
-	return reward
-
-
-func is_episode_done() -> bool:
-	var position := car.global_position
-
-	var up_direction := car.global_transform.basis.y.normalized()
-	var tilt := acos(clampf(up_direction.dot(Vector3.UP), -1.0, 1.0))
-
-	if position.y < -2.0 or position.y > 20.0:
-		return true
-
-	if abs(position.x) > 50.0 or abs(position.z) > 50.0:
-		return true
-
-	if tilt > deg_to_rad(120.0):
-		return true
-
-	return false
+	peer.put_data(json.to_utf8_buffer())
+	

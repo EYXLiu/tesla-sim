@@ -1,5 +1,6 @@
 [gd_scene format=3 uid="uid://ql2y0flcipuy"]
 
+[ext_resource type="Script" uid="uid://rhhwwmvcgrym" path="res://scenes/killzon.gd" id="1_0bbpv"]
 [ext_resource type="PackedScene" uid="uid://cgnrlm8aera8c" path="res://scenes/Car.tscn" id="1_elqb8"]
 [ext_resource type="Script" uid="uid://dtmwl5oxy50dc" path="res://scripts/simulation.gd" id="2_rvslj"]
 
@@ -13,6 +14,9 @@ size = Vector3(100, 1, 100)
 [sub_resource type="BoxShape3D" id="BoxShape3D_vqnt1"]
 size = Vector3(100, 1, 100)
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_pv6ji"]
+size = Vector3(500, 1, 500)
+
 [sub_resource type="PhysicalSkyMaterial" id="PhysicalSkyMaterial_rvslj"]
 
 [sub_resource type="Sky" id="Sky_rvslj"]
@@ -22,24 +26,32 @@ sky_material = SubResource("PhysicalSkyMaterial_rvslj")
 background_mode = 2
 sky = SubResource("Sky_rvslj")
 
-[node name="Node3D" type="Node3D" unique_id=990527685]
+[node name="Node3D" type="Node3D" unique_id=1977706118]
 
-[node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=869152727]
+[node name="World" type="StaticBody3D" parent="." unique_id=869152727]
+collision_mask = 2
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=1943751118]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="World" unique_id=1943751118]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 mesh = SubResource("BoxMesh_pv6ji")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=1279647243]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="World" unique_id=1279647243]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 shape = SubResource("BoxShape3D_vqnt1")
 
+[node name="KillZone" type="Area3D" parent="." unique_id=1279934536]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, 0)
+script = ExtResource("1_0bbpv")
+server_path = NodePath("../Simulation")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="KillZone" unique_id=1285669492]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, 0)
+shape = SubResource("BoxShape3D_pv6ji")
+
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1872817896]
 transform = Transform3D(-0.8241261, -0.21217953, 0.5251628, 0, 0.92718387, 0.37460658, -0.5664063, 0.30872306, -0.76411647, 100, 75, -150)
+current = true
 fov = 30.0
-
-[node name="Car" parent="." unique_id=1675309295 instance=ExtResource("1_elqb8")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=233549842]
 environment = SubResource("Environment_elqb8")
@@ -52,4 +64,4 @@ shadow_bias = 0.05
 
 [node name="Simulation" type="Node" parent="." unique_id=1801526300]
 script = ExtResource("2_rvslj")
-car_path = NodePath("../Car")
+car_scene = ExtResource("1_elqb8")
