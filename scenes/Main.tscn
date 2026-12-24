@@ -1,0 +1,55 @@
+[gd_scene format=3 uid="uid://ql2y0flcipuy"]
+
+[ext_resource type="PackedScene" uid="uid://cgnrlm8aera8c" path="res://scenes/Car.tscn" id="1_elqb8"]
+[ext_resource type="Script" uid="uid://dtmwl5oxy50dc" path="res://scripts/simulation.gd" id="2_rvslj"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rvslj"]
+albedo_color = Color(0.27058825, 0.29411766, 0.33333334, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pv6ji"]
+material = SubResource("StandardMaterial3D_rvslj")
+size = Vector3(100, 1, 100)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vqnt1"]
+size = Vector3(100, 1, 100)
+
+[sub_resource type="PhysicalSkyMaterial" id="PhysicalSkyMaterial_rvslj"]
+
+[sub_resource type="Sky" id="Sky_rvslj"]
+sky_material = SubResource("PhysicalSkyMaterial_rvslj")
+
+[sub_resource type="Environment" id="Environment_elqb8"]
+background_mode = 2
+sky = SubResource("Sky_rvslj")
+
+[node name="Node3D" type="Node3D" unique_id=990527685]
+
+[node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=869152727]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=1943751118]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+mesh = SubResource("BoxMesh_pv6ji")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=1279647243]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+shape = SubResource("BoxShape3D_vqnt1")
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1872817896]
+transform = Transform3D(-0.8241261, -0.21217953, 0.5251628, 0, 0.92718387, 0.37460658, -0.5664063, 0.30872306, -0.76411647, 100, 75, -150)
+fov = 30.0
+
+[node name="Car" parent="." unique_id=1675309295 instance=ExtResource("1_elqb8")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=233549842]
+environment = SubResource("Environment_elqb8")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1781956757]
+transform = Transform3D(1, 0, 0, 0, 0.9848077, 0.17364818, 0, -0.17364818, 0.9848077, -90, 0, 0)
+light_energy = 1.5
+shadow_enabled = true
+shadow_bias = 0.05
+
+[node name="Simulation" type="Node" parent="." unique_id=1801526300]
+script = ExtResource("2_rvslj")
+car_path = NodePath("../Car")

@@ -1,0 +1,89 @@
+[gd_scene format=3 uid="uid://cgnrlm8aera8c"]
+
+[ext_resource type="Script" uid="uid://ccl0isb3hfkew" path="res://scripts/car_controller.gd" id="1_7u4s5"]
+[ext_resource type="Script" uid="uid://d4evyk113fpei" path="res://scripts/thruster.gd" id="2_ys5ts"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ys5ts"]
+albedo_color = Color(1, 0.54901963, 0.19607843, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pv6ji"]
+material = SubResource("StandardMaterial3D_ys5ts")
+size = Vector3(1.8, 0.5, 4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vqnt1"]
+size = Vector3(1.8, 0.5, 4)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_pv6ji"]
+top_radius = 0.35
+bottom_radius = 0.35
+height = 0.2
+
+[node name="Car" type="RigidBody3D" unique_id=1675309295]
+gravity_scale = 9.81
+script = ExtResource("1_7u4s5")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1705134996]
+mesh = SubResource("BoxMesh_pv6ji")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1237680528]
+shape = SubResource("BoxShape3D_vqnt1")
+
+[node name="Wheels" type="Node3D" parent="." unique_id=128505166]
+
+[node name="WheelsFL" type="Node3D" parent="Wheels" unique_id=236732818]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Wheels/WheelsFL" unique_id=664533692]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, -1, -0.1, -1.2)
+mesh = SubResource("CylinderMesh_pv6ji")
+
+[node name="WheelsFR" type="Node3D" parent="Wheels" unique_id=1436367594]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Wheels/WheelsFR" unique_id=1773515626]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 1, -0.1, -1.2)
+mesh = SubResource("CylinderMesh_pv6ji")
+
+[node name="WheelsRL" type="Node3D" parent="Wheels" unique_id=349989614]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Wheels/WheelsRL" unique_id=795444047]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, -1, -0.1, 1.2)
+mesh = SubResource("CylinderMesh_pv6ji")
+
+[node name="WheelsRR" type="Node3D" parent="Wheels" unique_id=835119381]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Wheels/WheelsRR" unique_id=422937445]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 1, -0.1, 1.2)
+mesh = SubResource("CylinderMesh_pv6ji")
+
+[node name="Thrusters" type="Node3D" parent="." unique_id=1491546248]
+
+[node name="RL" type="Marker3D" parent="Thrusters" unique_id=1482270675]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, -0.55, 0, -1.9)
+script = ExtResource("2_ys5ts")
+
+[node name="RR" type="Marker3D" parent="Thrusters" unique_id=349423843]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0.55, 0, -1.9)
+script = ExtResource("2_ys5ts")
+
+[node name="BFL" type="Marker3D" parent="Thrusters" unique_id=1251872128]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, -0.3, -1)
+script = ExtResource("2_ys5ts")
+
+[node name="BFR" type="Marker3D" parent="Thrusters" unique_id=1842751029]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, -0.3, -1)
+script = ExtResource("2_ys5ts")
+
+[node name="BRL" type="Marker3D" parent="Thrusters" unique_id=560900829]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, -0.3, 1)
+script = ExtResource("2_ys5ts")
+
+[node name="BRR" type="Marker3D" parent="Thrusters" unique_id=968510947]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, -0.3, 1)
+script = ExtResource("2_ys5ts")
+
+[node name="SL" type="Marker3D" parent="Thrusters" unique_id=731627067]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, -0.9, 0, -1)
+script = ExtResource("2_ys5ts")
+
+[node name="SR" type="Marker3D" parent="Thrusters" unique_id=1144974758]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0.9, 0, -1)
+script = ExtResource("2_ys5ts")
