@@ -57,35 +57,13 @@ var ray_directions := [
 	Vector3(0, -1, 1).normalized()  # Backward-down
 ]
 
-var goal_spotlight: SpotLight3D
-
 func _ready() -> void:
 	spawn_cars()
-	create_goal()
 
 	var error = server.listen(port, "127.0.0.1")
 
 	if error != OK:
 		push_error("Could not start TCP server")
-
-func create_goal() -> void:
-
-	goal_spotlight = SpotLight3D.new()
-
-	add_child(goal_spotlight)
-
-	goal_spotlight.global_position = target_position + Vector3(0, 15, 0)
-
-	# Point downward
-	goal_spotlight.rotation_degrees = Vector3.ZERO
-
-	# Spotlight settings
-	goal_spotlight.light_color = Color(0.4, 0.8, 1.0)
-	goal_spotlight.light_energy = 5.0
-	goal_spotlight.spot_range = 30.0
-	goal_spotlight.spot_angle = 30.0
-
-	goal_spotlight.shadow_enabled = true
 
 func spawn_cars() -> void:
 	if car_scene == null:
