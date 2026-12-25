@@ -5,7 +5,7 @@ from torch.distributions import Normal
 
 
 class ActorCritic(nn.Module):
-    def __init__(self, obs_dim=10, action_dim=8):
+    def __init__(self, obs_dim=37, action_dim=8):
         super().__init__()
 
         self.backbone = nn.Sequential(

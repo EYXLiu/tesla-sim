@@ -1,4 +1,4 @@
-extends CollisionShape3D
+extends Area3D
 
 @export var server_path: NodePath
 

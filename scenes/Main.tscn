@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://ql2y0flcipuy"]
 
-[ext_resource type="Script" uid="uid://rhhwwmvcgrym" path="res://scenes/killzon.gd" id="1_0bbpv"]
+[ext_resource type="Script" uid="uid://08xlj84rmgau" path="res://scripts/killzone.gd" id="1_0bbpv"]
 [ext_resource type="PackedScene" uid="uid://cgnrlm8aera8c" path="res://scenes/Car.tscn" id="1_elqb8"]
 [ext_resource type="Script" uid="uid://dtmwl5oxy50dc" path="res://scripts/simulation.gd" id="2_rvslj"]
 

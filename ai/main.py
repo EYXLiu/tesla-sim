@@ -20,7 +20,7 @@ MAX_EPISODE_STEPS = 1000
 env = RocketCarEnvironment()
 
 agent = PPO(
-    obs_dim=10,
+    obs_dim=37,
     action_dim=8,
     batch_size=64
 )
@@ -50,18 +50,42 @@ successful_episodes = 0
 
 def process_observation(observation):
 
-    return np.array([
-        observation["altitude_error"] / 20.0,
-        observation["velocity"][1] / 10.0,
-        observation["local_velocity"][0] / 10.0,
-        observation["local_velocity"][2] / 10.0,
-        observation["up_direction"][0],
-        observation["up_direction"][1],
-        observation["up_direction"][2],
-        observation["angular_velocity"][0] / 5.0,
-        observation["angular_velocity"][1] / 5.0,
-        observation["angular_velocity"][2] / 5.0,
+    # Car state: 19 values
+    state = np.concatenate([
+        np.array(observation["position"], dtype=np.float32) / 50.0,
+        np.array(observation["velocity"], dtype=np.float32) / 10.0,
+        np.array(observation["local_velocity"], dtype=np.float32) / 10.0,
+        np.array(observation["rotation"], dtype=np.float32) / np.pi,
+        np.array(observation["angular_velocity"], dtype=np.float32) / 5.0,
+        np.array(observation["up_direction"], dtype=np.float32),
+        np.array([observation["altitude_error"] / 20.0])
+    ])
+
+    # Goal: 4 values
+    goal = np.concatenate([
+        np.array(
+            observation["local_goal_direction"],
+            dtype=np.float32
+        ),
+        np.array([observation["goal_distance"] / 50.0])
+    ])
+
+    # Surroundings: 14 values
+    surroundings = np.array([
+        ray["distance"] / 50.0 if isinstance(ray, dict)
+        else ray / 50.0
+        for ray in observation["surroundings"]
     ], dtype=np.float32)
+
+    result = np.concatenate([
+        state,
+        goal,
+        surroundings
+    ])
+
+    assert result.shape == (37,), f"Wrong observation shape: {result.shape}"
+
+    return result.astype(np.float32)
 
 observations = env.reset()
 
@@ -199,15 +223,6 @@ while total_steps < TOTAL_STEPS:
                     f"Cars/Car_{i}/Mean Upright Score",
                     episode_upright_scores[i] / length,
                     episodes[i]
-                )
-
-                print(
-                    f"[EPISODE FINISHED] "
-                    f"Car: {i} | "
-                    f"Episode: {episodes[i]} | "
-                    f"Reward: {episode_rewards[i]:.3f} | "
-                    f"Length: {episode_steps[i]} | "
-                    f"Result: {outcome}"
                 )
 
                 # Clear episode accumulators

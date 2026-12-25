@@ -31,13 +31,61 @@ var car_done: Array[bool] = []
 var episode_timer: float = 0.0
 var episode_running: bool = false
 
+@export var target_position: Vector3 = Vector3(30, 0, 30)
+@export var raycast_distance: float = 50.0
+
+var ray_directions := [
+
+	# Horizontal
+	Vector3.FORWARD,
+	Vector3(1, 0, -1).normalized(),
+	Vector3.RIGHT,
+	Vector3(1, 0, 1).normalized(),
+	Vector3.BACK,
+	Vector3(-1, 0, 1).normalized(),
+	Vector3.LEFT,
+	Vector3(-1, 0, -1).normalized(),
+
+	# Vertical
+	Vector3.UP,
+	Vector3.DOWN,
+
+	# Diagonal vertical
+	Vector3(0, 1, -1).normalized(),  # Forward-up
+	Vector3(0, -1, -1).normalized(), # Forward-down
+	Vector3(0, 1, 1).normalized(),   # Backward-up
+	Vector3(0, -1, 1).normalized()  # Backward-down
+]
+
+var goal_spotlight: SpotLight3D
+
 func _ready() -> void:
 	spawn_cars()
+	create_goal()
 
 	var error = server.listen(port, "127.0.0.1")
 
 	if error != OK:
 		push_error("Could not start TCP server")
+
+func create_goal() -> void:
+
+	goal_spotlight = SpotLight3D.new()
+
+	add_child(goal_spotlight)
+
+	goal_spotlight.global_position = target_position + Vector3(0, 15, 0)
+
+	# Point downward
+	goal_spotlight.rotation_degrees = Vector3.ZERO
+
+	# Spotlight settings
+	goal_spotlight.light_color = Color(0.4, 0.8, 1.0)
+	goal_spotlight.light_energy = 5.0
+	goal_spotlight.spot_range = 30.0
+	goal_spotlight.spot_angle = 30.0
+
+	goal_spotlight.shadow_enabled = true
 
 func spawn_cars() -> void:
 	if car_scene == null:
@@ -261,29 +309,6 @@ func _send_reset_observations() -> void:
 		"observations": observations
 	})
 
-
-@export var target_height: float = 10.0
-
-func calculate_reward(current_car: RigidBody3D) -> float:
-
-	var height_error = abs(
-		current_car.global_position.y - target_height
-	)
-
-	var up_direction = current_car.global_transform.basis.y.normalized()
-
-	var upright_score = up_direction.dot(Vector3.UP)
-
-	var vertical_speed = abs(current_car.linear_velocity.y)
-
-	var reward := 1.0
-
-	reward -= height_error * 0.1
-	reward -= vertical_speed * 0.02
-	reward -= (1.0 - upright_score) * 0.5
-
-	return reward
-
 func reset_car(index: int) -> void:
 	if index < 0 or index >= cars.size():
 		return
@@ -305,6 +330,17 @@ func get_observation(current_car: RigidBody3D) -> Dictionary:
 		* current_car.linear_velocity
 	)
 
+	var goal_direction = (
+		target_position - current_car.global_position
+	)
+
+	var goal_distance = goal_direction.length()
+
+	var local_goal_direction = (
+		current_car.global_transform.basis.inverse()
+		* goal_direction.normalized()
+	)
+
 	return {
 		"position": vector_to_array(current_car.global_position),
 		"velocity": vector_to_array(current_car.linear_velocity),
@@ -312,8 +348,53 @@ func get_observation(current_car: RigidBody3D) -> Dictionary:
 		"rotation": vector_to_array(current_car.global_rotation),
 		"angular_velocity": vector_to_array(current_car.angular_velocity),
 		"up_direction": vector_to_array(up_direction),
-		"altitude_error": current_car.global_position.y - target_height
+		"altitude_error": current_car.global_position.y - target_height,
+
+		"goal_position": vector_to_array(target_position),
+		"goal_direction": vector_to_array(goal_direction),
+		"local_goal_direction": vector_to_array(local_goal_direction),
+		"goal_distance": goal_distance,
+
+		"surroundings": get_surroundings(current_car)
 	}
+
+func get_surroundings(current_car: RigidBody3D) -> Array:
+
+	var results: Array = []
+
+	var space_state = current_car.get_world_3d().direct_space_state
+
+	for direction in ray_directions:
+
+		var world_direction = (
+			current_car.global_transform.basis
+			* direction
+		).normalized()
+
+		var origin = current_car.global_position
+
+		var end = origin + world_direction * raycast_distance
+
+		var query = PhysicsRayQueryParameters3D.create(
+			origin,
+			end
+		)
+
+		query.exclude = [current_car.get_rid()]
+
+		var hit = space_state.intersect_ray(query)
+
+		if hit.is_empty():
+
+			results.append(raycast_distance)
+
+		else:
+
+			var distance = origin.distance_to(hit.position)
+
+			results.append(distance)
+
+	return results
 
 func eliminate_car(body: RigidBody3D) -> void:
 
@@ -340,3 +421,34 @@ func send_response(data: Dictionary) -> void:
 	var json := JSON.stringify(data) + "\n"
 	peer.put_data(json.to_utf8_buffer())
 	
+
+@export var target_height: float = 10.0
+
+func calculate_reward(current_car: RigidBody3D) -> float:
+
+	var height_error = abs(
+		current_car.global_position.y - target_height
+	)
+
+	var up_direction = current_car.global_transform.basis.y.normalized()
+	var upright_score = up_direction.dot(Vector3.UP)
+
+	var vertical_speed = abs(current_car.linear_velocity.y)
+
+	var goal_distance = current_car.global_position.distance_to(
+		target_position
+	)
+
+	var goal_reward = -goal_distance * 0.1
+
+	var reward := 1.0
+
+	reward += goal_reward
+	reward -= height_error * 0.1
+	reward -= vertical_speed * 0.02
+	reward -= (1.0 - upright_score) * 0.5
+
+	if goal_distance < 2.0:
+		reward += 20.0
+
+	return reward

@@ -11,7 +11,7 @@ from buffer import RolloutBuffer
 class PPO:
     def __init__(
         self,
-        obs_dim=10,
+        obs_dim=37,
         action_dim=8,
         lr=3e-4,
         gamma=0.99,
@@ -98,7 +98,7 @@ class PPO:
         )
 
         # Shapes:
-        # observations: [T, 64, 10]
+        # observations: [T, 64, 37]
         # actions:      [T, 64, 8]
         # rewards:      [T, 64]
 
@@ -238,6 +238,6 @@ class PPO:
 
     def save(self, path):
         torch.save({
-            "actor": self.actor.state_dict(),
-            "critic": self.critic.state_dict(),
+            "network": self.network.state_dict(),
+            "optimizer": self.optimizer.state_dict()
         }, path)
