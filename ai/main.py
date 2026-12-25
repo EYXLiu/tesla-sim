@@ -22,11 +22,10 @@ env = RocketCarEnvironment()
 agent = PPO(
     obs_dim=37,
     action_dim=11,
-    batch_size=64
+    batch_size=NUM_ENVS
 )
 
 writer = SummaryWriter("runs/rocket_car_ppo")
-
 
 # tracking variables
 
