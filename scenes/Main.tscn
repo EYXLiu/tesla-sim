@@ -1,6 +1,5 @@
 [gd_scene format=3 uid="uid://ql2y0flcipuy"]
 
-[ext_resource type="Script" uid="uid://08xlj84rmgau" path="res://scripts/killzone.gd" id="1_0bbpv"]
 [ext_resource type="PackedScene" uid="uid://cgnrlm8aera8c" path="res://scenes/Car.tscn" id="1_elqb8"]
 [ext_resource type="Script" uid="uid://dtmwl5oxy50dc" path="res://scripts/simulation.gd" id="2_rvslj"]
 
@@ -13,9 +12,6 @@ size = Vector3(100, 1, 100)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_vqnt1"]
 size = Vector3(100, 1, 100)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_pv6ji"]
-size = Vector3(500, 1, 500)
 
 [sub_resource type="PhysicalSkyMaterial" id="PhysicalSkyMaterial_rvslj"]
 
@@ -38,15 +34,6 @@ mesh = SubResource("BoxMesh_pv6ji")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="World" unique_id=1279647243]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 shape = SubResource("BoxShape3D_vqnt1")
-
-[node name="KillZone" type="Area3D" parent="." unique_id=1279934536]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, 0)
-script = ExtResource("1_0bbpv")
-server_path = NodePath("../Simulation")
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="KillZone" unique_id=1285669492]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -5, 0)
-shape = SubResource("BoxShape3D_pv6ji")
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1872817896]
 transform = Transform3D(-0.8241261, -0.21217953, 0.5251628, 0, 0.92718387, 0.37460658, -0.5664063, 0.30872306, -0.76411647, 100, 75, -150)

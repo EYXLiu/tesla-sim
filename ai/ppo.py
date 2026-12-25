@@ -11,8 +11,8 @@ from buffer import RolloutBuffer
 class PPO:
     def __init__(
         self,
-        obs_dim=37,
-        action_dim=8,
+        obs_dim=43,
+        action_dim=11,
         lr=3e-4,
         gamma=0.99,
         gae_lambda=0.95,
@@ -98,7 +98,7 @@ class PPO:
         )
 
         # Shapes:
-        # observations: [T, 64, 37]
+        # observations: [T, 64, 43]
         # actions:      [T, 64, 8]
         # rewards:      [T, 64]
 

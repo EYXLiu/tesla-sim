@@ -214,11 +214,12 @@ func reset_car(start_transform: Transform3D) -> void:
 
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
-
 	constant_force = Vector3.ZERO
 	constant_torque = Vector3.ZERO
 
 	global_transform = start_transform
+
+	ai_control = true
 
 	for key in ai_action:
 		ai_action[key] = 0.0
@@ -229,7 +230,13 @@ func reset_car(start_transform: Transform3D) -> void:
 	for thruster in thrusters.values():
 		thruster.power = 0.0
 
-	ai_control = true
+	PhysicsServer3D.body_set_state(
+		get_rid(),
+		PhysicsServer3D.BODY_STATE_TRANSFORM,
+		start_transform
+	)
 
-	freeze = false
-	sleeping = false
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+
+	reset_physics_interpolation()

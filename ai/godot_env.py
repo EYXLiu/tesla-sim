@@ -49,7 +49,8 @@ class RocketCarEnvironment:
         return (
             result["observations"],
             result["rewards"],
-            result["dones"]
+            result["dones"],
+            result["successes"]
         )
         
     def reset_indices(self, indices):

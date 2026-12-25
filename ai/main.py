@@ -4,10 +4,11 @@ from torch.utils.tensorboard import SummaryWriter
 from godot_env import RocketCarEnvironment
 from ppo import PPO
 import os
+import time
 
 os.makedirs("models", exist_ok=True)
 
-SAVE_INTERVAL = 10
+SAVE_INTERVAL = 100
 
 # config
 
@@ -15,12 +16,12 @@ NUM_ENVS = 64
 
 ROLLOUT_STEPS = 16
 TOTAL_STEPS = 1_000_000
-MAX_EPISODE_STEPS = 1000
+MAX_EPISODE_STEPS = 225
 
 env = RocketCarEnvironment()
 
 agent = PPO(
-    obs_dim=37,
+    obs_dim=43,
     action_dim=11,
     batch_size=NUM_ENVS
 )
@@ -46,6 +47,8 @@ completed_lengths = []
 
 failed_episodes = 0
 successful_episodes = 0
+batch_steps = 0
+timeout_episodes = 0
 
 def process_observation(observation):
 
@@ -60,8 +63,10 @@ def process_observation(observation):
         np.array([observation["altitude_error"] / 20.0])
     ])
 
-    # Goal: 4 values
+    # Goal: 10 values
     goal = np.concatenate([
+        np.array(observation["goal_position"], dtype=np.float32) / 50.0,
+        np.array(observation["goal_direction"], dtype=np.float32) / 50.0,
         np.array(
             observation["local_goal_direction"],
             dtype=np.float32
@@ -82,7 +87,7 @@ def process_observation(observation):
         surroundings
     ])
 
-    assert result.shape == (37,), f"Wrong observation shape: {result.shape}"
+    assert result.shape == (43,), f"Wrong observation shape: {result.shape}"
 
     return result.astype(np.float32)
 
@@ -128,7 +133,7 @@ while total_steps < TOTAL_STEPS:
                 "steering": float(steering[i])
             })
 
-        next_observations, rewards, dones = env.step(
+        next_observations, rewards, dones, successes = env.step(
             action_dicts,
             frames=4
         )
@@ -144,18 +149,21 @@ while total_steps < TOTAL_STEPS:
         episode_rewards += rewards
 
         episode_altitude_errors += np.abs(
-            next_observations[:, 0] * 20.0
+            next_observations[:, 18] * 20.0
         )
 
         episode_vertical_speeds += np.abs(
-            next_observations[:, 1] * 10.0
+            next_observations[:, 4] * 10.0
         )
 
-        episode_upright_scores += next_observations[:, 5]
+        episode_upright_scores += next_observations[:, 16]
 
         episode_steps += 1
 
-        timeouts = episode_steps >= MAX_EPISODE_STEPS
+        batch_steps += 1
+        timeouts = np.full(NUM_ENVS, batch_steps >= MAX_EPISODE_STEPS)
+        if batch_steps >= MAX_EPISODE_STEPS:
+            batch_steps = 0
 
         episode_dones = dones | timeouts
 
@@ -184,12 +192,17 @@ while total_steps < TOTAL_STEPS:
                     int(episode_steps[i])
                 )
 
-                if dones[i]:
+                if successes[i]:
+                    successful_episodes += 1
+                    outcome = "SUCCESS"
+
+                elif dones[i]:
                     failed_episodes += 1
                     outcome = "FAILED"
+
                 else:
-                    successful_episodes += 1
-                    outcome = "SURVIVED"
+                    timeout_episodes += 1
+                    outcome = "TIMEOUT"
 
                 length = max(int(episode_steps[i]), 1)
 
@@ -244,12 +257,6 @@ while total_steps < TOTAL_STEPS:
 
         if len(finished_indices) > 0:
 
-            print(
-                f"\n[RESET] Resetting {len(finished_indices)} cars: "
-                f"{finished_indices.tolist()}"
-            )
-            print(f"[RESET] Rollout {rollout_step + 1} \n")
-
             reset_observations = env.reset_indices(
                 finished_indices.tolist()
             )
@@ -268,10 +275,10 @@ while total_steps < TOTAL_STEPS:
 
     update_number += 1
 
-    agent.update(
-        observations,
-        last_dones
-    )
+    print("updating...", flush=True)
+    start = time.time()
+    agent.update(observations, last_dones)
+    print(f"update took {time.time() - start:.1f}s", flush=True)
     
     if update_number % SAVE_INTERVAL == 0:
 
@@ -281,7 +288,7 @@ while total_steps < TOTAL_STEPS:
 
         print(f"[SAVED] Model checkpoint: {save_path}")
 
-    total_completed = successful_episodes + failed_episodes
+    total_completed = successful_episodes + failed_episodes + timeout_episodes
 
     recent_mean_reward = (
         np.mean(completed_rewards)
@@ -367,7 +374,9 @@ while total_steps < TOTAL_STEPS:
     print(
         f"Total Episodes: {total_completed} | "
         f"Successes: {successful_episodes} | "
-        f"Failures: {failed_episodes}"
+        f"Failures: {failed_episodes} | "
+        f"Timeouts: {timeout_episodes}"
+        
     )
 
     print(
@@ -391,7 +400,7 @@ writer.close()
 
 print("\nTRAINING FINISHED")
 print(f"Total steps: {total_steps}")
-print(f"Total episodes: {successful_episodes + failed_episodes}")
+print(f"Total episodes: {successful_episodes + failed_episodes + timeout_episodes}")
 
 agent.save("models/rocket_car_ppo_final.pth")
 print("[SAVED] Final model saved!")
