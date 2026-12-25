@@ -21,7 +21,7 @@ env = RocketCarEnvironment()
 
 agent = PPO(
     obs_dim=37,
-    action_dim=8,
+    action_dim=11,
     batch_size=64
 )
 
@@ -104,7 +104,11 @@ while total_steps < TOTAL_STEPS:
             agent.act(observations)
         )
 
-        booster_powers = (actions + 1.0) / 2.0
+        booster_powers = (actions[:, :8] + 1.0) / 2.0
+
+        throttle = (actions[:, 8] + 1.0) / 2.0
+        brake = (actions[:, 9] + 1.0) / 2.0
+        steering = actions[:, 10]
 
         action_dicts = []
 
@@ -119,9 +123,10 @@ while total_steps < TOTAL_STEPS:
                 "bottom_front_right": float(booster_powers[i, 5]),
                 "side_left": float(booster_powers[i, 6]),
                 "side_right": float(booster_powers[i, 7]),
-                "throttle": 0.0,
-                "brake": 0.0,
-                "steering": 0.0
+
+                "throttle": float(throttle[i]),
+                "brake": float(brake[i]),
+                "steering": float(steering[i])
             })
 
         next_observations, rewards, dones = env.step(
